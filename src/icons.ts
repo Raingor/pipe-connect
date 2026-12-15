@@ -12,6 +12,7 @@ const paths: Record<string, string> = {
   spark: '<path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8Z"/>',
   thumb: '<path d="M7 10v11H3V10h4Zm0 10h10a3 3 0 0 0 3-3l1-5a2 2 0 0 0-2-2h-5l1-4a3 3 0 0 0-5-1l-3 5v10Z"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/>',
   arrowTurn: '<path d="M4 8h10a5 5 0 0 1 0 10h-5"/><path d="m8 5-4 3 4 3"/>',
 };
 

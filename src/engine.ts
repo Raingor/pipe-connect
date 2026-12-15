@@ -18,6 +18,10 @@ export interface Level {
   sinkRow: number;
   cells: Cell[];
   path: number[];
+  checkpoints: number[];
+  frozen: number[];
+  timeLimit: number | null;
+  moveLimit: number | null;
 }
 
 export interface WaterResult {
@@ -39,9 +43,55 @@ export interface BestRecord extends LevelResult {
 export interface Progress {
   unlocked: number;
   best: Record<string, BestRecord>;
+  stars: Record<string, number>;
+  rushBest: number;
+  endlessBest: number;
+  daily: Record<string, BestRecord>;
 }
 
-export const MAX_LEVEL = 8;
+export type GameMode = 'campaign' | 'rush' | 'endless' | 'daily';
+export interface LevelRules {
+  size: number;
+  timeLimit: number | null;
+  moveLimited: boolean;
+  checkpoints: number;
+  frozen: number;
+}
+export interface Chapter {
+  name: string;
+  subtitle: string;
+  start: number;
+  end: number;
+}
+
+export const MAX_LEVEL = 60;
+export const RUSH_SECONDS = 180;
+export const RUSH_BONUS = 20;
+export const CHAPTERS: Chapter[] = [
+  { name: '花圃初醒', subtitle: '熟悉水路 · 自由思考', start: 1, end: 10 },
+  { name: '日落之前', subtitle: '倒计时开启 · 与时间赛跑', start: 11, end: 20 },
+  { name: '阀门迷径', subtitle: '点亮阀门 · 别漏掉支路', start: 21, end: 30 },
+  { name: '精打细算', subtitle: '旋转限步 · 每一步都算数', start: 31, end: 40 },
+  { name: '古老水渠', subtitle: '固定管道 · 找到突破口', start: 41, end: 50 },
+  { name: '暴风抢修', subtitle: '混合挑战 · 花园终极考验', start: 51, end: 60 },
+];
+
+export function campaignRules(levelNumber: number): LevelRules {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(levelNumber) || 1));
+  const chapter = Math.floor((level - 1) / 10);
+  return {
+    size: chapter === 0 ? 5 : chapter === 1 ? 6 : chapter < 4 ? 7 : 8,
+    timeLimit: chapter === 1 ? 180 - ((level - 11) % 10) * 6
+      : chapter === 2 ? 180 : chapter === 4 ? 210 : chapter === 5 ? 150 : null,
+    moveLimited: chapter === 3 || chapter === 5,
+    checkpoints: chapter >= 2 ? (chapter === 5 ? 3 : 2) : 0,
+    frozen: chapter >= 4 ? (chapter === 5 ? 6 : 4) : 0,
+  };
+}
+
+export function chapterFor(level: number): Chapter {
+  return CHAPTERS[Math.floor((Math.max(1, Math.min(MAX_LEVEL, level)) - 1) / 10)];
+}
 export const PIPE_KINDS: PipeKind[] = ['straight', 'elbow', 'tee', 'cross'];
 export const KIND_LABELS: Record<PipeKind, string> = {
   straight: '直管',
@@ -200,14 +250,24 @@ function makePathCells(size: number, path: Array<{ row: number; col: number }>):
   return masks;
 }
 
-export function createLevel(levelNumber: number, random: () => number = Math.random): Level {
-  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(levelNumber)));
-  const size = level <= 2 ? 5 : level <= 4 ? 6 : 7;
+export function createLevel(
+  levelNumber: number,
+  random: () => number = mulberry32(20261214 + Math.max(1, Math.min(MAX_LEVEL, Math.floor(levelNumber) || 1)) * 7919),
+  rules: LevelRules = campaignRules(levelNumber),
+): Level {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(levelNumber) || 1));
+  const size = Math.max(5, Math.min(8, Math.floor(rules.size)));
   const sourceRow = Math.floor(random() * size);
   const sinkRow = Math.floor(random() * size);
   const path = randomPath(size, sourceRow, sinkRow, random);
   const pathMasks = makePathCells(size, path);
   const pathIds = path.map(point => point.row * size + point.col);
+  const checkpointCount = Math.min(rules.checkpoints, Math.max(0, pathIds.length - 3));
+  const checkpoints = Array.from({ length: checkpointCount }, (_, index) =>
+    pathIds[Math.round(((index + 1) * (pathIds.length - 1)) / (checkpointCount + 1))],
+  );
+  const frozenCandidates = shuffle(pathIds.slice(2, -1).filter(id => !checkpoints.includes(id)), random);
+  const frozen = frozenCandidates.slice(0, Math.min(rules.frozen, frozenCandidates.length));
   const decoyPositions: number[] = [];
 
   for (let id = 0; id < size * size; id += 1) {
@@ -257,16 +317,24 @@ export function createLevel(levelNumber: number, random: () => number = Math.ran
     });
   }
 
-  let result: Level = { level, size, sourceRow, sinkRow, cells, path: pathIds };
+  for (const id of frozen) cells[id].rotation = cells[id].solvedRotation;
+  const moveLimit = rules.moveLimited
+    ? Math.ceil(pathIds.length * 2.8 + size * 2)
+    : null;
+  const result: Level = {
+    level, size, sourceRow, sinkRow, cells, path: pathIds, checkpoints, frozen,
+    timeLimit: rules.timeLimit, moveLimit,
+  };
   if (isSolved(result)) {
-    const firstPath = cells[pathIds[1]];
-    firstPath.rotation = (firstPath.rotation + 1) % 4;
-    result = { ...result, cells };
+    // Disconnect the inlet, not an arbitrary path tile: a decoy bypass may still carry water.
+    const source = cells[pathIds[0]];
+    source.rotation = [0, 1, 2, 3].find(rotation => !(maskFor(source.kind, rotation) & BITS.W))!;
   }
   return result;
 }
 
 export function rotateCell(level: Level, id: number): Level {
+  if (level.frozen.includes(id) || !level.cells[id]) return level;
   return {
     ...level,
     cells: level.cells.map(cell =>
@@ -304,7 +372,8 @@ export function waterState(level: Level): WaterResult {
   return {
     watered,
     sourceConnected: true,
-    solved: watered.has(sink.id) && (cellMask(sink) & BITS.E) !== 0,
+    solved: watered.has(sink.id) && (cellMask(sink) & BITS.E) !== 0 &&
+      level.checkpoints.every(id => watered.has(id)),
   };
 }
 
@@ -353,38 +422,84 @@ export function pathLength(level: Level): number {
   return level.path.length;
 }
 
+export function createChallenge(mode: Exclude<GameMode, 'campaign'>, round = 1, date = dailyKey()): Level {
+  const stage = Math.max(1, Math.floor(round) || 1);
+  const rules: LevelRules = mode === 'daily'
+    ? { size: 7, timeLimit: 180, moveLimited: true, checkpoints: 2, frozen: 3 }
+    : {
+      size: Math.min(8, 5 + Math.floor((stage - 1) / 3)),
+      timeLimit: null,
+      moveLimited: false,
+      checkpoints: stage >= 4 ? Math.min(3, Math.floor(stage / 4)) : 0,
+      frozen: stage >= 7 ? Math.min(5, Math.floor(stage / 3)) : 0,
+    };
+  const random = mode === 'daily' ? mulberry32(hashSeed(`waterworks:${date}`)) : Math.random;
+  return createLevel(Math.min(MAX_LEVEL, stage), random, rules);
+}
+
+function hashSeed(value: string): number {
+  let hash = 2166136261;
+  for (const char of value) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+}
+
+/** A shared UTC+8 day, independent of the player's device timezone. */
+export function dailyKey(now = new Date()): string {
+  return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+export function earnedStars(result: LevelResult, level: Level): number {
+  if (result.hints > 0) return 1;
+  const efficient = result.moves <= Math.ceil(level.path.length * 2);
+  const quick = result.seconds <= (level.timeLimit ?? 180) * 0.65;
+  return efficient && quick ? 3 : 2;
+}
+
 export function createProgress(): Progress {
-  return { unlocked: 1, best: {} };
+  return { unlocked: 1, best: {}, stars: {}, rushBest: 0, endlessBest: 0, daily: {} };
+}
+
+function parseRecords(value: unknown, validKey: (key: string) => boolean): Record<string, BestRecord> {
+  const records: Record<string, BestRecord> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return records;
+  for (const [key, item] of Object.entries(value)) {
+    if (!validKey(key) || !item || typeof item !== 'object') continue;
+    const record = item as Partial<BestRecord>;
+    if (![record.moves, record.seconds, record.hints].every(number => typeof number === 'number' && Number.isFinite(number) && number >= 0)) continue;
+    records[key] = {
+      moves: Math.max(1, Math.floor(record.moves!)),
+      seconds: Math.floor(record.seconds!),
+      hints: Math.floor(record.hints!),
+      at: typeof record.at === 'string' ? record.at : '',
+    };
+  }
+  return records;
 }
 
 export function parseProgress(raw: string | null): Progress {
   if (!raw) return createProgress();
   try {
     const parsed = JSON.parse(raw) as Partial<Progress>;
-    if (!parsed || typeof parsed !== 'object') return createProgress();
-    const unlocked = Number.isFinite(parsed.unlocked)
-      ? Math.max(1, Math.min(MAX_LEVEL, Math.floor(parsed.unlocked as number)))
-      : 1;
-    const best: Record<string, BestRecord> = {};
-    if (parsed.best && typeof parsed.best === 'object') {
-      for (const [key, value] of Object.entries(parsed.best)) {
-        if (!value || typeof value !== 'object') continue;
-        const record = value as Partial<BestRecord>;
-        if (
-          Number.isFinite(record.moves) &&
-          Number.isFinite(record.seconds) &&
-          Number.isFinite(record.hints)
-        ) {
-          best[key] = {
-            moves: Math.max(1, Math.floor(record.moves as number)),
-            seconds: Math.max(0, Math.floor(record.seconds as number)),
-            hints: Math.max(0, Math.floor(record.hints as number)),
-            at: typeof record.at === 'string' ? record.at : '',
-          };
-        }
-      }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return createProgress();
+    const levelKey = (key: string) => /^(?:[1-9]|[1-5]\d|60)$/.test(key);
+    const best = parseRecords(parsed.best, levelKey);
+    const stars: Record<string, number> = {};
+    for (const key of Object.keys(best)) {
+      const value = parsed.stars?.[key];
+      stars[key] = typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(1, Math.min(3, Math.floor(value))) : 1;
     }
-    return { unlocked, best };
+    const safeCount = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+    return {
+      unlocked: Math.max(
+        Number.isFinite(parsed.unlocked) ? Math.max(1, Math.min(MAX_LEVEL, Math.floor(parsed.unlocked!))) : 1,
+        ...Object.keys(best).map(key => Math.min(MAX_LEVEL, Number(key) + 1)),
+      ),
+      best, stars,
+      rushBest: safeCount(parsed.rushBest),
+      endlessBest: safeCount(parsed.endlessBest),
+      daily: parseRecords(parsed.daily, key => /^\d{4}-\d{2}-\d{2}$/.test(key)),
+    };
   } catch {
     return createProgress();
   }
@@ -396,11 +511,23 @@ function betterThan(candidate: LevelResult, previous: BestRecord | undefined): b
   return candidate.moves < previous.moves;
 }
 
+export function recordDaily(
+  progress: Progress,
+  day: string,
+  result: LevelResult,
+  now = new Date(),
+): Progress {
+  const previous = progress.daily[day];
+  const best = betterThan(result, previous) ? { ...result, at: now.toISOString() } : previous;
+  return best === previous ? progress : { ...progress, daily: { ...progress.daily, [day]: best } };
+}
+
 export function recordWin(
   progress: Progress,
   level: number,
   result: LevelResult,
   now = new Date(),
+  stars = 1,
 ): Progress {
   const key = String(level);
   const previous = progress.best[key];
@@ -408,8 +535,10 @@ export function recordWin(
     ? { ...result, at: now.toISOString() }
     : previous;
   return {
+    ...progress,
     unlocked: Math.max(progress.unlocked, Math.min(MAX_LEVEL, level + 1)),
     best: best === previous ? progress.best : { ...progress.best, [key]: best },
+    stars: { ...progress.stars, [key]: Math.max(progress.stars[key] ?? 0, Math.max(1, Math.min(3, stars))) },
   };
 }
 
