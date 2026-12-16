@@ -14,6 +14,7 @@ import {
   createProgress,
   dailyKey,
   earnedStars,
+  starTargets,
   formatTime,
   hintCell,
   maskDirections,
@@ -297,7 +298,7 @@ function renderLevel(): void {
   if (modeSelect) modeSelect.value = mode;
   const note = document.querySelector('#mode-note');
   if (note) note.textContent = mode === 'campaign'
-    ? '点击旋转管道，让水穿过所有 ◇ 阀门抵达花圃。首次操作才开始计时；提示计一步，使用后本关可得一星。'
+    ? `点击旋转管道，让水穿过所有 ◇ 阀门抵达花圃。首次操作才开始计时；提示计一步，使用后本关可得一星。三星：无提示、${starTargets(level).moves} 步内且 ${starTargets(level).seconds} 秒内完成。`
     : `${MODE_NOTES[mode]} 首次操作开始计时，可随时重开或切换玩法。`;
   renderBoard();
   updateStats();

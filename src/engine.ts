@@ -22,6 +22,7 @@ export interface Level {
   frozen: number[];
   timeLimit: number | null;
   moveLimit: number | null;
+  parMoves?: number;
 }
 
 export interface WaterResult {
@@ -330,7 +331,18 @@ export function createLevel(
     const source = cells[pathIds[0]];
     source.rotation = [0, 1, 2, 3].find(rotation => !(maskFor(source.kind, rotation) & BITS.W))!;
   }
+  result.parMoves = solutionMoves(result);
+  if (rules.moveLimited) result.moveLimit = result.parMoves + Math.max(size, Math.ceil(result.parMoves * 0.5));
+  if (result.timeLimit !== null) result.timeLimit = Math.max(result.timeLimit, Math.ceil(result.parMoves * 2.5));
   return result;
+}
+
+export function solutionMoves(level: Level): number {
+  return level.cells.filter(cell => cell.onPath && !level.frozen.includes(cell.id)).reduce((total, cell) => {
+    const target = maskFor(cell.kind, cell.solvedRotation);
+    const turns = [0, 1, 2, 3].find(turn => maskFor(cell.kind, cell.rotation + turn) === target)!;
+    return total + turns;
+  }, 0);
 }
 
 export function rotateCell(level: Level, id: number): Level {
@@ -450,9 +462,15 @@ export function dailyKey(now = new Date()): string {
 
 export function earnedStars(result: LevelResult, level: Level): number {
   if (result.hints > 0) return 1;
-  const efficient = result.moves <= Math.ceil(level.path.length * 2);
-  const quick = result.seconds <= (level.timeLimit ?? 180) * 0.65;
+  const target = starTargets(level);
+  const efficient = result.moves <= target.moves;
+  const quick = result.seconds <= target.seconds;
   return efficient && quick ? 3 : 2;
+}
+
+export function starTargets(level: Level): { moves: number; seconds: number } {
+  const par = level.parMoves ?? Math.ceil(level.path.length * 2);
+  return { moves: par + Math.max(2, Math.ceil(par * 0.25)), seconds: Math.floor((level.timeLimit ?? 180) * 0.65) };
 }
 
 export function createProgress(): Progress {
