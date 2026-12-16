@@ -21,9 +21,9 @@ export function awardGamePoints(game: string, runId: string): boolean {
   if (ledger.awards.some(award => award.key === key)) return false;
   const today = dateAtUtc8(new Date());
   const earnedToday = ledger.awards.filter(award => award.game === game && dateAtUtc8(new Date(award.at)) === today).reduce((sum, award) => sum + award.points, 0);
-  if (earnedToday >= 10) return false;
+  if (earnedToday >= 100) return false;
   const now = new Date().toISOString();
-  const next: PointsLedger = { version: 1, points: ledger.points + 1, awards: [...ledger.awards, { key, game, points: 1, at: now }], updatedAt: now };
+  const next: PointsLedger = { version: 1, points: ledger.points + 10, awards: [...ledger.awards, { key, game, points: 10, at: now }], updatedAt: now };
   try { localStorage.setItem(POINTS_KEY, JSON.stringify(next)); } catch { return false; }
   window.dispatchEvent(new CustomEvent('cc-points-updated', { detail: next }));
   return true;
@@ -34,7 +34,7 @@ export function mountPointsPanel(game: string): void {
   if (old) old.remove();
   const panel = document.createElement('details');
   panel.id = 'cc-points-panel';
-  panel.innerHTML = `<summary><span aria-hidden="true">✦</span> <strong><span data-points>0</span> 积分</strong></summary><div class="cc-points-rules"><b>游戏积分</b><p>每完成一局 +1 积分；每款游戏每日最多 10 积分。</p><p>100 积分记作 1 元价值</p><small>余额保存在本机浏览器。积分仅为本地记录，不提供兑换或提现。</small></div>`;
+  panel.innerHTML = `<summary><span aria-hidden="true">✦</span> <strong><span data-points>0</span> 积分</strong></summary><div class="cc-points-rules"><b>游戏积分</b><p>每完成一局至少 +10 积分；每款游戏每日最多 100 积分。</p><p>100 积分记作 1 元价值</p><small>余额保存在本机浏览器。积分仅为本地记录，不提供兑换或提现。</small></div>`;
   const style = document.createElement('style');
   style.textContent = '#cc-points-panel{position:fixed;z-index:1000;right:12px;bottom:12px;font:14px/1.45 system-ui,sans-serif;color:#26332b}#cc-points-panel summary{list-style:none;cursor:pointer;border:1px solid #d9cba5;border-radius:999px;background:#fffaf0;padding:9px 14px;box-shadow:0 3px 14px #0002}#cc-points-panel summary::-webkit-details-marker{display:none}#cc-points-panel summary span{color:#ae7c20}.cc-points-rules{width:min(280px,calc(100vw - 32px));margin-bottom:8px;padding:14px;border:1px solid #d9cba5;border-radius:14px;background:#fffaf0;box-shadow:0 5px 20px #0002}.cc-points-rules p{margin:7px 0}.cc-points-rules small{color:#68716a}';
   document.head.append(style);
