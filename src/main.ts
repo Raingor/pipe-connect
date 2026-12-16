@@ -30,11 +30,13 @@ import {
   type Progress,
 } from './engine';
 import { Session } from './session';
+import { awardGamePoints, mountPointsPanel } from './points';
 
 const SAVE_KEY = 'joke-bear-pipe-progress-v1';
 const appElement = document.querySelector<HTMLDivElement>('#app');
 if (!appElement) throw new Error('缺少应用挂载节点');
 const app: HTMLDivElement = appElement;
+mountPointsPanel('接水管');
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let progress: Progress = loadProgress();
@@ -42,6 +44,7 @@ let mode: GameMode = 'campaign';
 let baseLevel = createLevel(progress.unlocked);
 let level = cloneLevel(baseLevel);
 let session = new Session(mode, level);
+let runId = crypto.randomUUID();
 let generatedBoards = 0;
 let currentDay = dailyKey();
 let overlayOpener: HTMLElement | null = null;
@@ -434,6 +437,7 @@ function afterAction(index?: number, afterHint = false): void {
 }
 
 function finishLevel(): void {
+  awardGamePoints('pipe-connect', runId);
   const result = { moves: session.moves, seconds: elapsedSeconds(), hints: session.hints };
   if (mode === 'campaign') {
     progress = recordWin(progress, level.level, result, new Date(), earnedStars(result, level));
@@ -451,6 +455,7 @@ function finishLevel(): void {
     baseLevel = next;
     level = cloneLevel(next);
     session.advanceRush(level, Date.now());
+    runId = crypto.randomUUID();
     showToast(`第 ${session.cleared} 盘接通！奖励 +${RUSH_BONUS} 秒，下一盘继续！`);
     renderBoard();
     updateStats();
@@ -543,6 +548,7 @@ function finishFailure(): void {
 }
 
 function resetLevel(): void {
+  runId = crypto.randomUUID();
   if (document.querySelector('#win-root')?.children.length) closeOverlay();
   if (mode === 'rush') {
     generatedBoards = 0;
@@ -569,6 +575,7 @@ function changeLevel(delta: number): void {
     return;
   }
   baseLevel = createLevel(next);
+  runId = crypto.randomUUID();
   level = cloneLevel(baseLevel);
   renderLevel();
   showToast(`来到第 ${next} 关：${chapterFor(next).name}`);
@@ -581,6 +588,7 @@ function setMode(nextMode: GameMode): void {
   if (document.querySelector('#win-root')?.children.length) closeOverlay();
   stopClock();
   mode = nextMode;
+  runId = crypto.randomUUID();
   generatedBoards = 0;
   currentDay = dailyKey();
   baseLevel = mode === 'campaign' ? createLevel(progress.unlocked)
@@ -601,6 +609,7 @@ function selectLevel(number: number): void {
   if (mode !== 'campaign' || number < 1 || number > progress.unlocked || number > MAX_LEVEL) return;
   if (document.querySelector('#win-root')?.children.length) closeOverlay();
   baseLevel = createLevel(number);
+  runId = crypto.randomUUID();
   level = cloneLevel(baseLevel);
   renderLevel();
   showToast(`第 ${number} 关 · ${chapterFor(number).name}`);
@@ -629,6 +638,7 @@ function showLevelPicker(): void {
 function advanceChallenge(): void {
   if (mode !== 'endless' || session.status !== 'won') return;
   generatedBoards += 1;
+  runId = crypto.randomUUID();
   baseLevel = createChallenge('endless', generatedBoards + 1);
   level = cloneLevel(baseLevel);
   renderLevel();
