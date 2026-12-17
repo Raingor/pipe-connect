@@ -1390,3 +1390,7 @@ h1 {
 @keyframes cc-snow-drift { from { transform: translateX(-8px); } to { transform: translateX(22px); } }
 @media (max-width: 600px) { .cc-christmas span { top: 10px; right: 10px; font-size: 9px; padding: 3px 7px; } .cc-christmas::after { top: 36px; left: 3%; font-size: 10px; letter-spacing: .45em; } }
 @media (prefers-reduced-motion: reduce) { .cc-christmas::after { animation: none; } }
+
+/* Each bear portrait gets its own rotating Christmas accessory; overlays never affect layout or input. */
+.cc-bear-costumes{position:fixed;inset:0;z-index:1100;pointer-events:none;overflow:hidden}.cc-bear-accessory{position:fixed;display:block;transform:translate(-50%,-12%);filter:drop-shadow(0 2px 2px #33271b66);pointer-events:none}.cc-bear-accessory[hidden]{display:none}.cc-bear-accessory svg{display:block;width:100%;height:100%;overflow:visible}
+@media(prefers-reduced-motion:reduce){.cc-bear-accessory{filter:none}}
